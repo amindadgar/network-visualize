@@ -7,13 +7,13 @@ function splitEndpoint(s, v6) {
   return { ip: s.slice(0, i).split('%')[0], port: s.slice(i + 1) };
 }
 
-async function appNames() {
+async function processes() {
   const map = new Map();
-  for (const line of (await run('/bin/ps', ['-axo', 'pid=,comm='])).split('\n')) {
-    const m = line.match(/^\s*(\d+)\s+(.*)$/);
+  for (const line of (await run('/bin/ps', ['-axo', 'pid=,ppid=,comm='])).split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
     if (!m) continue;
-    const bundle = m[2].match(/\/([^/]+)\.app\//); // outermost app, so helpers count as their app
-    map.set(m[1], bundle ? bundle[1] : path.basename(m[2]));
+    const bundle = m[3].match(/\/([^/]+)\.app\//); // outermost app, so helpers count as their app
+    map.set(m[1], { app: bundle ? bundle[1] : path.basename(m[3]), path: m[3], ppid: m[2] });
   }
   return map;
 }
@@ -65,9 +65,15 @@ async function wireTotals(iface) {
 }
 
 async function read() {
-  const [rows, r, apps] = await Promise.all([connections(), route(), appNames()]);
-  for (const c of rows) c.app = apps.get(c.pid) || c.proc;
+  const [rows, r, apps] = await Promise.all([connections(), route(), processes()]);
+  for (const c of rows) c.app = apps.get(c.pid)?.app || c.proc;
   return { at: Date.now(), rows, route: r, wire: await wireTotals(r.iface) };
 }
 
-module.exports = { read, stop() {}, parseNettop };
+module.exports = {
+  read, stop() {}, parseNettop, processes,
+  end: async pid => process.kill(pid, 'SIGTERM'),
+  // macOS offers no supported way to close a single connection of another app.
+  canCut: () => false,
+  cutHelp: () => 'macOS does not allow cutting a single connection. You can quit the app instead.',
+};

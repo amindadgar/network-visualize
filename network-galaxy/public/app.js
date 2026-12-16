@@ -321,8 +321,75 @@ function renderCard() {
   card.innerHTML = `<button class="close">✕</button><h2>${esc(info.title)}</h2><p>${esc(info.text)}</p>` +
     (info.rows?.length ? `<dl>${info.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '') +
     (info.foot ? `<p class="muted">${esc(info.foot)}</p>` : '');
+  if (selected.key) card.innerHTML += '<p><button class="manage">⚙️ Manage these connections</button></p>';
   card.querySelector('.close').onclick = () => select(null);
+  const manage = card.querySelector('.manage');
+  if (manage) manage.onclick = () => openManage(selected.key);
 }
+
+// ---------- manage ----------
+// The key arrives in the link printed by the server; keep it out of the address bar.
+const fromLink = location.hash.match(/key=([0-9a-f]+)/)?.[1];
+if (fromLink) { sessionStorage.setItem('key', fromLink); window.history.replaceState(null, '', location.pathname); }
+const key = sessionStorage.getItem('key');
+let only = null;
+
+function openManage(planet) {
+  only = planet || null;
+  $('manage').hidden = false;
+  $('manageResult').textContent = '';
+  renderManage(true);
+}
+
+function renderManage(force) {
+  // Don't move buttons around while the pointer is over them.
+  if ($('manage').hidden || (!force && $('manageList').matches(':hover'))) return;
+  const apps = new Map();
+  for (const c of state.conns || []) {
+    if (only && titleFor(c).key !== only) continue;
+    if (!apps.has(c.app)) apps.set(c.app, []);
+    apps.get(c.app).push(c);
+  }
+  $('manageHelp').textContent = !key ? 'View only. To make changes, open the link shown in your terminal.'
+    : state.cutHelp || 'Cut closes one connection. Quit app closes the whole program.';
+  const off = key ? '' : 'disabled';
+  $('manageList').innerHTML = [...apps].sort(([a], [b]) => a.localeCompare(b)).map(([app, list]) =>
+    `<div class="app"><h3>${esc(app)}</h3>${list[0].canQuit ? `<button class="danger" data-act="quit" data-id="${esc(list[0].id)}" ${off}>Quit app</button>` : ''}</div><ul>` +
+    list.map(c => `<li><span>${esc(titleFor(c).title)} <small>${esc(DOORS[c.port]?.[0] || `door ${c.port}`)}</small></span>` +
+      (c.canCut ? `<button data-act="cut" data-id="${esc(c.id)}" ${off}>Cut</button>` : '') + '</li>').join('') +
+    '</ul>').join('') || '<p class="muted">No open connections right now.</p>';
+}
+
+function ask(title, text, yes) {
+  $('confirmTitle').textContent = title;
+  $('confirmText').textContent = text;
+  $('confirmYes').textContent = yes;
+  $('confirm').returnValue = '';
+  $('confirm').showModal();
+  return new Promise(resolve => $('confirm').addEventListener('close', () => resolve($('confirm').returnValue === 'yes'), { once: true }));
+}
+$('confirmYes').onclick = () => $('confirm').close('yes');
+$('confirmNo').onclick = () => $('confirm').close();
+
+$('manageList').onclick = async e => {
+  const button = e.target.closest('button[data-act]');
+  const c = button && state.conns.find(x => x.id === button.dataset.id);
+  if (!c) return;
+  const quit = button.dataset.act === 'quit';
+  const vpn = state.carrier?.app === c.app ? ' This app is your VPN: without it your traffic goes out unprotected.' : '';
+  const sure = await ask(quit ? `Quit ${c.app}?` : 'Cut this connection?',
+    (quit ? 'Every window of this app will close, and unsaved work may be lost.' : `${c.app} will lose its link to ${titleFor(c).title}. It may reconnect on its own.`) + vpn,
+    quit ? 'Quit app' : 'Cut');
+  if (!sure) return;
+  try {
+    const res = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Galaxy-Key': key },
+      body: JSON.stringify({ action: button.dataset.act, id: c.id }) });
+    const { ok, message } = await res.json();
+    $('manageResult').textContent = `${ok ? '✅' : '⚠️'} ${message}`;
+  } catch { $('manageResult').textContent = '⚠️ Could not reach Network Galaxy.'; }
+};
+$('manageBtn').onclick = () => $('manage').hidden ? openManage() : ($('manage').hidden = true);
+$('manageClose').onclick = () => { $('manage').hidden = true; };
 
 // ---------- live data ----------
 // Programs with cryptic names, under names a person would recognise.
@@ -405,7 +472,8 @@ function update(data) {
     li.dataset.app = name;
     return li;
   }));
-  if (selected) renderCard();
+  if (selected && !$('card').matches(':hover')) renderCard();
+  renderManage();
   applyFocus();
   started = true;
 }

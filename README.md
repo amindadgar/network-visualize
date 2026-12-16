@@ -18,7 +18,7 @@ npm install
 npm start
 ```
 
-Then open http://localhost:4321. Press `Ctrl+C` in the terminal to stop it.
+Then open the link printed in the terminal (it looks like `http://localhost:4321/#key=…`). Press `Ctrl+C` in the terminal to stop it.
 
 To use another port: `PORT=5000 npm start` (in Windows PowerShell: `$env:PORT=5000; npm start`)
 
@@ -51,6 +51,19 @@ Automatic tests on GitHub check that connections are read on Linux, Windows and 
 - Click an app in the list to show only its traffic.
 - Drag to spin, scroll to zoom. You can also freeze or slow down the view.
 
+## Manage connections
+
+Press **⚙️ Manage** to see every open connection, grouped by app.
+
+| Action | macOS | Linux | Windows |
+|---|---|---|---|
+| Quit an app (closes all its connections) | Yes | Yes | Yes |
+| Cut one connection | No | With `sudo`, TCP only | As Administrator, IPv4 TCP only |
+
+- You are asked to confirm first. Apps may reconnect on their own after a cut.
+- Operating system programs, and the terminal running Network Galaxy, are left alone.
+- Changes only work from the link printed in your terminal. It contains a new secret key each time you start, so do not share it. Opened without it, the page is view only.
+
 ## Privacy
 
 - It reads connection counters and addresses using tools built into your system (`nettop` on macOS, `ss` on Linux, PowerShell on Windows). It never reads what is inside your traffic. No admin rights are required.
@@ -68,6 +81,7 @@ Automatic tests on GitHub check that connections are read on Linux, Windows and 
 ```
 network-galaxy/
   server.js         serves the page and streams the data
+  control.js        quit an app or cut a connection, with safety checks
   collectors/       reads connections (macos.js, linux.js, windows.js + windows.ps1)
   test/             checks for the collectors
   public/

@@ -45,3 +45,16 @@ dialog p, dialog li { margin-top:9px; }
 #go { margin-top:16px; width:100%; padding:10px; background:#5563e8; }
 @media (max-width:1250px) { header, #apps { width:260px; } #right { width:260px; } #controls { flex-wrap:wrap; justify-content:flex-end; max-width:calc(100% - 300px); } .speeds b { font-size:18px; } }
 @media (max-width:760px) { #apps, #feedBox { display:none; } header { width:260px; } #right { width:260px; } #controls { left:14px; flex-wrap:wrap; } }
+#manage { top:50%; left:50%; transform:translate(-50%,-50%); width:min(440px,92vw); max-height:70vh; overflow:auto; z-index:20; background:rgba(16,19,42,.96); }
+#manage[hidden] { display:none; }
+#manage .close { float:right; padding:2px 8px; }
+#manageResult { margin-top:6px; font-size:12.5px; }
+#manage .app { display:flex; justify-content:space-between; align-items:center; margin-top:12px; }
+#manage h3 { font-size:13.5px; }
+#manage li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0; font-size:12.5px; border-top:1px solid rgba(255,255,255,.07); }
+#manage small { color:var(--muted); display:block; }
+#manage button { font-size:12px; padding:3px 9px; }
+button.danger { background:rgba(255,90,90,.22); border-color:rgba(255,120,120,.4); }
+button.danger:hover { background:rgba(255,90,90,.45); }
+button:disabled { opacity:.4; cursor:default; }
+.choices { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }

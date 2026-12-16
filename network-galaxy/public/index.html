@@ -39,11 +39,26 @@
 <nav class="panel" id="controls">
   <span class="dot in"></span> coming to you
   <span class="dot out"></span> leaving you
+  <button id="manageBtn">⚙️ Manage</button>
   <button id="pause">⏸ Freeze</button>
   <button id="slow">🐢 Slow motion</button>
   <button id="recenter">🎯 Reset view</button>
   <button id="help">❓ What am I seeing?</button>
 </nav>
+
+<section id="manage" class="panel" hidden>
+  <button class="close" id="manageClose">✕</button>
+  <h2>Manage connections</h2>
+  <p class="muted" id="manageHelp"></p>
+  <p id="manageResult" role="status"></p>
+  <div id="manageList"></div>
+</section>
+
+<dialog id="confirm">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmText"></p>
+  <div class="choices"><button id="confirmNo">Keep it</button><button id="confirmYes" class="danger"></button></div>
+</dialog>
 
 <dialog id="intro">
   <h2>Your computer is always sending mail 📬</h2>

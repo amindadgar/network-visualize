@@ -14,7 +14,14 @@ const visit = () => https.get('https://example.com/', { agent }, r => r.resume()
 const traffic = setInterval(visit, 700);
 
 async function main() {
-  await new Promise(resolve => server.stdout.once('data', resolve));
+  const banner = String(await new Promise(resolve => server.stdout.once('data', resolve)));
+  const key = banner.match(/key=([0-9a-f]+)/)[1];
+  // Changes need both the key and a request from our own page.
+  const act = (headers, body = { action: 'quit', id: 'nothing' }) =>
+    fetch(base + '/action', { method: 'POST', headers, body: JSON.stringify(body) }).then(r => r.status);
+  assert.strictEqual(await act({ Origin: base }), 403, 'no key');
+  assert.strictEqual(await act({ Origin: 'http://evil.example', 'X-Galaxy-Key': key }), 403, 'other website');
+  assert.strictEqual(await act({ Origin: base, 'X-Galaxy-Key': key }), 400, 'unknown connection');
   for (const file of ['/', '/app.js', '/three/build/three.module.js'])
     assert.strictEqual((await fetch(base + file)).status, 200, file);
 

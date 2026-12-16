@@ -3,9 +3,9 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const readline = require('readline');
-const { ifaceByAddress } = require('./shared');
+const { run, ifaceByAddress } = require('./shared');
 
-let child = null, latest = null, waiting = null, errors = '';
+let child = null, latest = null, waiting = null, errors = '', apps = {}, admin = false;
 
 function deliver(value, error) {
   if (!waiting) { latest = value; return; }
@@ -34,8 +34,11 @@ function start() {
 }
 
 function parse(msg, ifaces) {
+  apps = msg.apps;
+  admin = msg.admin;
   const rows = msg.conns.map(c => ({
     id: `${c.pid} ${c.local}:${c.lport} ${c.remote}:${c.rport}`, proto: 'tcp',
+    ends: { local: c.local, lport: c.lport, remote: c.remote, rport: c.rport },
     pid: String(c.pid), app: msg.apps[c.pid] || 'Windows',
     ip: c.remote.split('%')[0].toLowerCase(), port: String(c.rport),
     iface: ifaces.get(c.local.split('%')[0].toLowerCase()),
@@ -61,4 +64,18 @@ function stop() {
   old?.kill();
 }
 
-module.exports = { read, stop, parse };
+const processes = async () => new Map(Object.entries(apps).map(([pid, app]) => [pid, { app }]));
+
+// Without /F the program is asked to close, so it can save its work first.
+const end = pid => run('taskkill.exe', ['/PID', String(pid)]);
+
+const ipv4 = s => /^\d+\.\d+\.\d+\.\d+$/.test(s);
+const canCut = row => admin && ipv4(row.ends.local) && ipv4(row.ends.remote);
+const cutHelp = () => admin ? null : 'To cut single connections, run the terminal as Administrator.';
+
+async function cut({ ends }) {
+  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+    '-File', path.join(__dirname, 'cut.ps1'), ends.local, String(ends.lport), ends.remote, String(ends.rport)]);
+}
+
+module.exports = { read, stop, parse, processes, end, cut, canCut, cutHelp };

@@ -23,6 +23,7 @@ function parseSs(out) {
     const num = re => Number((line.match(re) || [])[1]) || 0;
     rows.push({
       id: `${f[0]} ${f[4]} ${f[5]}`, proto: f[0], ip: remote.ip, port: remote.port, localIp: local.ip,
+      ends: { local: f[4], remote: f[5] },
       pid: who ? who[2] : '0', proc: who ? who[1] : 'System or another user',
       counted: f[0] === 'tcp', // Linux keeps no per-connection counters for UDP
       bIn: num(/\bbytes_received:(\d+)/), bOut: num(/\bbytes_sent:(\d+)/) || num(/\bbytes_acked:(\d+)/),
@@ -53,6 +54,31 @@ function appName(c) {
   catch { return c.proc; }
 }
 
+function processes() {
+  const map = new Map();
+  for (const pid of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      let exe = '';
+      try { exe = fs.readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, ''); } catch {}
+      map.set(pid, {
+        app: exe ? path.basename(exe) : stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')')),
+        path: exe, ppid: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1],
+      });
+    } catch {} // it closed while we were looking
+  }
+  return map;
+}
+
+const isRoot = () => process.getuid() === 0;
+
+// Asks the kernel to close one connection. "ss" prints it back if it did.
+async function cut(row) {
+  const clean = s => s.replace(/%[^\]:]+/, ''); // drop the adapter suffix
+  const out = await run('ss', ['-H', '-n', '-t', '-K', 'src', clean(row.ends.local), 'dst', clean(row.ends.remote)]);
+  if (!out.trim()) throw new Error('Linux did not close it. It may be gone already, or this kernel does not allow it.');
+}
+
 async function read() {
   const [out, used, defaults] = await Promise.all([
     run('ss', ['-H', '-n', '-t', '-u', '-i', '-p']),
@@ -67,4 +93,9 @@ async function read() {
   return { at: Date.now(), rows, route: r, wire, note };
 }
 
-module.exports = { read, stop() {}, parseSs, parseRoute, parseNetDev };
+module.exports = {
+  read, stop() {}, parseSs, parseRoute, parseNetDev, processes, cut,
+  end: async pid => process.kill(pid, 'SIGTERM'),
+  canCut: row => isRoot() && row.proto === 'tcp',
+  cutHelp: () => isRoot() ? null : 'To cut single connections, start Network Galaxy with sudo.',
+};

@@ -5,9 +5,14 @@ const fs = require('fs');
 const path = require('path');
 const dns = require('dns').promises;
 const net = require('net');
+const crypto = require('crypto');
+const control = require('./control');
 
 const PORT = Number(process.env.PORT) || 4321;
 const INTERVAL = 1500;
+// Changing anything needs this key, which is only shown in your terminal.
+const KEY = crypto.randomBytes(16).toString('hex');
+let listed = new Map(); // connections the page can currently act on
 
 // Each operating system reports connections in its own way.
 const SYSTEMS = { darwin: './collectors/macos', linux: './collectors/linux', win32: './collectors/windows' };
@@ -95,14 +100,16 @@ async function sample() {
     if (best && best[1]) tunnel = best[0];
   } else tunnel = null;
 
-  const next = new Map(), list = [];
+  const next = new Map(), list = [], shown = new Map();
   let carrier = null;
   for (const c of rows) {
     next.set(c.id, c);
     const old = prev.get(c.id);
     const d = k => !prevTime ? 0 : old ? diff(c[k], old[k]) : c[k];
     if (c.iface === r.iface && `${c.pid} ${c.port}` === tunnel) { carrier = { app: c.app, ip: c.ip }; continue; }
+    shown.set(c.id, c);
     list.push({
+      canQuit: Number(c.pid) > 0, canCut: collector.canCut(c),
       id: c.id, app: c.app, ip: c.ip, port: c.port, proto: c.proto, kind: c.kind, rtt: c.rtt, counted: c.counted,
       name: c.kind === 'internet' || c.kind === 'home' ? nameOf(c.ip) : null,
       owner: c.kind === 'internet' ? ownerOf(c.ip) || null : null,
@@ -114,10 +121,10 @@ async function sample() {
   }
   const w = k => wire && prevWire && prevWire.iface === r.iface ? diff(wire[k], prevWire[k]) : 0;
   const data = {
-    secs, vpn: r.vpn, carrier, note: note || null, conns: list,
+    secs, vpn: r.vpn, carrier, note: note || null, cutHelp: collector.cutHelp(), conns: list,
     wire: { pIn: w('pIn'), pOut: w('pOut'), bIn: w('bIn'), bOut: w('bOut') },
   };
-  prev = next; prevWire = wire && { ...wire, iface: r.iface }; prevTime = at;
+  prev = next; prevWire = wire && { ...wire, iface: r.iface }; prevTime = at; listed = shown;
   return data;
 }
 
@@ -135,7 +142,35 @@ async function loop() {
     await new Promise(r => setTimeout(r, INTERVAL));
   }
   collector.stop();
+  listed = new Map();
   looping = false;
+}
+
+// ---------- actions ----------
+const sameKey = given => {
+  const a = Buffer.from(String(given)), b = Buffer.from(KEY);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
+function act(req, res) {
+  const answer = (code, message) => {
+    res.writeHead(code, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: code === 200, message }));
+  };
+  if (req.method !== 'POST' || req.headers.origin !== `http://${req.headers.host}`) return answer(403, 'Not allowed.');
+  if (!sameKey(req.headers['x-galaxy-key'])) return answer(403, 'To make changes, open the link shown in your terminal.');
+  let body = '';
+  req.on('data', d => { body += d; if (body.length > 2000) req.destroy(); });
+  req.on('end', async () => {
+    try {
+      const { action, id } = JSON.parse(body);
+      const row = listed.get(id);
+      if (!['quit', 'cut'].includes(action) || !row) return answer(400, 'That connection is no longer there.');
+      const message = await control[action](collector, row);
+      console.log(message);
+      answer(200, message);
+    } catch (e) { answer(400, e.message); }
+  });
 }
 
 // ---------- web server ----------
@@ -147,6 +182,7 @@ http.createServer((req, res) => {
   // Refuse other websites trying to reach this through a made-up host name.
   if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return res.writeHead(403).end();
   const url = req.url.split('?')[0];
+  if (url === '/action') return act(req, res);
   if (url === '/live') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     clients.add(res);
@@ -161,4 +197,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
     res.end(body);
   });
-}).listen(PORT, '127.0.0.1', () => console.log(`Network Galaxy is running:  http://localhost:${PORT}`));
+}).listen(PORT, '127.0.0.1', () => console.log(`Network Galaxy is running. Open this link:  http://localhost:${PORT}/#key=${KEY}`));
