@@ -35,7 +35,7 @@ To run the tests: `npm test`
 
 On Windows, open the terminal with **Run as administrator** to get sizes and flying envelopes for each connection. This switches on Windows' own per-connection counters.
 
-The Linux and Windows collectors are new and have not yet been tried on real Linux or Windows machines.
+Automatic tests on GitHub check that connections are read on Linux, Windows and macOS. The page itself has so far only been looked at on macOS.
 
 ## What you see
 
