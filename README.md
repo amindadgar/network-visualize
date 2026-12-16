@@ -1,13 +1,14 @@
 # Network Galaxy
 
-A 3D, plain-language view of what your Mac is sending and receiving, built with [three.js](https://threejs.org/).
+A 3D, plain-language view of what your computer is sending and receiving, built with [three.js](https://threejs.org/).
 
 Your computer, your router and the places you talk to appear in space, with little envelopes (network "packets") flying between them.
 
 ## Requirements
 
-- macOS
-- [Node.js](https://nodejs.org/) with npm
+- macOS, Linux or Windows
+- [Node.js](https://nodejs.org/) 18 or newer, with npm
+- On Linux: the `ss` and `ip` commands (the `iproute2` package, usually already installed)
 
 ## Run it
 
@@ -19,7 +20,22 @@ npm start
 
 Then open http://localhost:4321. Press `Ctrl+C` in the terminal to stop it.
 
-To use another port: `PORT=5000 npm start`
+To use another port: `PORT=5000 npm start` (in Windows PowerShell: `$env:PORT=5000; npm start`)
+
+To run the tests: `npm test`
+
+## What each system can show
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Total speed in and out | Yes | Yes | Yes |
+| Which apps talk to whom | Yes | Your own apps; all with `sudo` | Yes (TCP only) |
+| Size per connection | Yes | TCP only | TCP only, as Administrator |
+| Reply time | Yes | TCP only | No |
+
+On Windows, open the terminal with **Run as administrator** to get sizes and flying envelopes for each connection. This switches on Windows' own per-connection counters.
+
+The Linux and Windows collectors are new and have not yet been tried on real Linux or Windows machines.
 
 ## What you see
 
@@ -37,7 +53,7 @@ To use another port: `PORT=5000 npm start`
 
 ## Privacy
 
-- It reads connection counters and addresses using macOS's `nettop`, `netstat` and `ps`. It never reads what is inside your traffic, and needs no admin password.
+- It reads connection counters and addresses using tools built into your system (`nettop` on macOS, `ss` on Linux, PowerShell on Windows). It never reads what is inside your traffic. No admin rights are required.
 - The page is only reachable from your own computer.
 - To name addresses, it does a reverse lookup through your normal DNS service.
 
@@ -45,13 +61,15 @@ To use another port: `PORT=5000 npm start`
 
 - Very short connections (under about 1.5 seconds) can be missed.
 - Company names are best guesses based on the address.
-- It cannot run on GitHub Pages, because the live data comes from a program on your Mac.
+- It cannot run on GitHub Pages, because the live data comes from a program on your computer.
 
 ## Project layout
 
 ```
 network-galaxy/
-  server.js         collects the data and serves the page
+  server.js         serves the page and streams the data
+  collectors/       reads connections (macos.js, linux.js, windows.js + windows.ps1)
+  test/             checks for the collectors
   public/
     index.html      page layout
     app.js          3D scene

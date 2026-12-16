@@ -89,7 +89,7 @@ let state = { vpn: false, carrier: null };
 
 const me = station(ME, '💻 Your computer', 'where it all starts', () => ({
   title: '💻 Your computer',
-  text: 'Every envelope you send starts here, and every reply ends here. Apps write the messages; your Mac chops them into small envelopes.',
+  text: 'Every envelope you send starts here, and every reply ends here. Apps write the messages; your computer chops them into small envelopes.',
 }), g => {
   box(g, 5, 0.4, 3.4, '#8f9bd8', 0, -1.4, 0.4);
   box(g, 5, 3.2, 0.25, '#4b56a8', 0, 0.3, -1.3);
@@ -166,7 +166,7 @@ function titleFor(c) {
 }
 
 const EXPLAIN = {
-  internet: 'A computer out on the internet that your Mac is exchanging envelopes with.',
+  internet: 'A computer out on the internet that your computer is exchanging envelopes with.',
   masked: 'Your VPN app gives this site a temporary stand-in address, so its real name is not visible from here. The app talking to it is your best clue.',
   home: 'Something on your own home network, such as a phone, TV, printer or speaker. These messages never go out to the internet.',
   shout: 'Not one computer: a message called out to every device nearby, usually "is anyone there?" to find printers, speakers and TVs.',
@@ -302,11 +302,11 @@ function renderCard() {
     const locked = [...d.ports].every(p => DOORS[p]?.[1]);
     info = {
       title: d.title,
-      text: d.key === 'router-self' ? 'Your Mac talking to the router itself, for example to look up names or stay connected.' : EXPLAIN[d.kind],
+      text: d.key === 'router-self' ? 'Your computer talking to the router itself, for example to look up names or stay connected.' : EXPLAIN[d.kind],
       rows: [
         ['Who is talking', [...d.apps.keys()].join(', ')],
-        ['Received', `${size(d.bIn)} (${d.pIn.toLocaleString()} envelopes)`],
-        ['Sent', `${size(d.bOut)} (${d.pOut.toLocaleString()} envelopes)`],
+        ['Received', d.counted ? `${size(d.bIn)} (${d.pIn.toLocaleString()} envelopes)` : 'Not measured'],
+        ['Sent', d.counted ? `${size(d.bOut)} (${d.pOut.toLocaleString()} envelopes)` : 'Not measured'],
         ['Used for', [...new Set(doors)].join('; ')],
         ['Privacy', locked ? '🔒 These kinds of connection are normally locked' : '❔ Cannot confirm it is locked'],
         ...(d.rtt ? [['Reply time', `${Math.round(d.rtt)} ms round trip`]] : []),
@@ -325,17 +325,21 @@ function renderCard() {
 }
 
 // ---------- live data ----------
-// Background helpers of macOS, under names a person would recognise.
+// Programs with cryptic names, under names a person would recognise.
 const FRIENDLY = {
   mDNSResponder: 'macOS address book (DNS)', apsd: 'macOS notifications', identityservicesd: 'Apple account sign-in',
   rapportd: 'Apple device-to-device', claude: 'Claude', cloudd: 'iCloud', nsurlsessiond: 'macOS background downloads',
   trustd: 'macOS security checks', sharingd: 'AirDrop & sharing',
+  chrome: 'Google Chrome', msedge: 'Microsoft Edge', firefox: 'Firefox', svchost: 'Windows background services',
+  System: 'Windows itself', OneDrive: 'OneDrive', 'systemd-resolved': 'Linux address book (DNS)',
 };
 let paused = false, started = false;
 const appTotals = new Map();
 const history = [];
 
 function update(data) {
+  if (data.error) { $('status').textContent = `🔴 ${data.error}`; return; }
+  $('note').textContent = data.note || '';
   const now = performance.now();
   if (started && data.vpn !== state.vpn) note(data.vpn ? '🚇 VPN tunnel switched on' : '🚇 VPN tunnel switched off');
   state = data;
@@ -350,14 +354,14 @@ function update(data) {
     let d = dests.get(key);
     if (!d) {
       // Only show places that have actually exchanged something.
-      if (!c.totIn && !c.totOut && !pkts) continue;
+      if (c.counted && !c.totIn && !c.totOut && !pkts) continue;
       d = addDest(key, title, c);
       if (!d) continue;
       if (started) note(`<b>${esc(c.app)}</b> started talking to <b>${esc(d.title)}</b>`);
     }
     d.apps.set(c.app, now); d.ips.add(c.ip); d.ports.add(c.port);
     if (c.name) d.names.add(c.name);
-    d.tunneled = c.tunneled; d.rtt = c.rtt ?? d.rtt;
+    d.counted ||= c.counted; d.tunneled = c.tunneled; d.rtt = c.rtt ?? d.rtt;
     d.bIn += c.bIn; d.bOut += c.bOut; d.pIn += c.pIn; d.pOut += c.pOut;
     d.last = now;
     shape(d);
@@ -374,7 +378,7 @@ function update(data) {
     if (now - d.last > 20000) { removeDest(d); continue; }
     const s = 0.7 + Math.min(1.4, Math.log10(1 + (d.bIn + d.bOut) / 3000) * 0.45);
     d.mesh.scale.setScalar(s);
-    d.text.innerHTML = `${esc(d.title)}<small>${size(d.bIn + d.bOut)}</small>`;
+    d.text.innerHTML = `${esc(d.title)}<small>${d.counted ? size(d.bIn + d.bOut) : 'size unknown'}</small>`;
   }
 
   [...dests.values()].filter(d => !focus || d.apps.has(focus))

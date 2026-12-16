@@ -1,17 +1,21 @@
-// Network Galaxy: reads this Mac's own connection counters (no admin password,
-// no packet contents) and streams them to a page that only this computer can open.
+// Network Galaxy: reads this computer's own connection counters (no packet
+// contents) and streams them to a page that only this computer can open.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const dns = require('dns').promises;
 const net = require('net');
-const { execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 4321;
 const INTERVAL = 1500;
 
-const run = (cmd, args) => new Promise(resolve =>
-  execFile(cmd, args, { maxBuffer: 8 << 20, timeout: 8000 }, (err, out) => resolve(err ? '' : out)));
+// Each operating system reports connections in its own way.
+const SYSTEMS = { darwin: './collectors/macos', linux: './collectors/linux', win32: './collectors/windows' };
+if (!SYSTEMS[process.platform]) {
+  console.error(`Sorry, ${process.platform} is not supported. Use macOS, Linux or Windows.`);
+  process.exit(1);
+}
+const collector = require(SYSTEMS[process.platform]);
 
 // ---------- addresses ----------
 const v4num = ip => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
@@ -64,90 +68,31 @@ function nameOf(ip) {
   return names.get(ip);
 }
 
-function splitEndpoint(s, v6) {
-  const i = s.lastIndexOf(v6 ? '.' : ':');
-  return { ip: s.slice(0, i).split('%')[0], port: s.slice(i + 1) };
-}
-
-// ---------- readings ----------
-async function appNames() {
-  const map = new Map();
-  for (const line of (await run('/bin/ps', ['-axo', 'pid=,comm='])).split('\n')) {
-    const m = line.match(/^\s*(\d+)\s+(.*)$/);
-    if (!m) continue;
-    const bundle = m[2].match(/\/([^/]+)\.app\//); // outermost app, so helpers count as their app
-    map.set(m[1], bundle ? bundle[1] : path.basename(m[2]));
-  }
-  return map;
-}
-
-async function connections() {
-  const out = await run('/usr/bin/nettop', ['-L', '1', '-x', '-n', '-J',
-    'interface,state,packets_in,bytes_in,packets_out,bytes_out,rtt_avg']);
-  const lines = out.split('\n');
-  const head = (lines.shift() || '').split(',');
-  const col = n => head.indexOf(n);
-  const rows = [];
-  let proc = null;
-  for (const line of lines) {
-    const f = line.split(',');
-    const label = f[0];
-    if (!label) continue;
-    const m = label.match(/^(tcp|udp)([46]) (.+)<->(.+)$/);
-    if (!m) { proc = { name: label.replace(/\.\d+$/, ''), pid: label.split('.').pop() }; continue; }
-    const v6 = m[2] === '6';
-    const local = splitEndpoint(m[3], v6), remote = splitEndpoint(m[4], v6);
-    if (!proc || remote.ip.startsWith('*') || f[col('interface')] === 'lo0') continue;
-    const kind = kindOf(remote.ip);
-    if (kind === 'self') continue;
-    const num = n => Number(f[col(n)]) || 0;
-    rows.push({
-      id: proc.pid + ' ' + label, pid: proc.pid, proc: proc.name, proto: m[1],
-      ip: remote.ip, port: remote.port, kind, iface: f[col('interface')],
-      pIn: num('packets_in'), bIn: num('bytes_in'), pOut: num('packets_out'), bOut: num('bytes_out'),
-      rtt: parseFloat(f[col('rtt_avg')]) || null,
-    });
-  }
-  return rows;
-}
-
-// Which door the traffic uses, and whether it is a VPN.
-async function route() {
-  const table = await run('/usr/sbin/netstat', ['-rn', '-f', 'inet']);
-  const defs = table.split('\n').filter(l => l.startsWith('default')).map(l => l.trim().split(/\s+/));
-  const vpn = !!defs[0] && /^(utun|ppp|ipsec)/.test(defs[0][3]);
-  const phys = defs.find(d => /^en/.test(d[3]));
-  return { vpn, iface: phys ? phys[3] : 'en0', router: phys ? phys[1] : null };
-}
-
-async function wireTotals(iface) {
-  const out = await run('/usr/sbin/netstat', ['-ibn', '-I', iface]);
-  const line = out.split('\n').find(l => l.includes('<Link#'));
-  if (!line) return null;
-  const f = line.trim().split(/\s+/).slice(-7); // Ipkts Ierrs Ibytes Opkts Oerrs Obytes Coll
-  return { pIn: +f[0], bIn: +f[2], pOut: +f[3], bOut: +f[5] };
-}
-
 // ---------- sampling ----------
 let prev = new Map(), prevWire = null, prevTime = 0, tunnel = null;
 const diff = (a, b) => Math.max(0, a - b);
+// "::ffff:1.2.3.4" is just 1.2.3.4 written the long way.
+const plain = ip => ip.replace(/^::ffff:(?=\d+\.)/i, '');
 
 async function sample() {
-  const [rows, r, apps] = await Promise.all([connections(), route(), appNames()]);
-  const wire = await wireTotals(r.iface);
-  const now = Date.now();
-  const secs = prevTime ? (now - prevTime) / 1000 : 0;
+  const { at, rows: all, route: r, wire, note } = await collector.read();
+  const rows = [];
+  for (const c of all) {
+    c.ip = plain(c.ip);
+    c.kind = kindOf(c.ip);
+    if (c.kind !== 'self') rows.push(c);
+  }
+  const secs = prevTime ? (at - prevTime) / 1000 : 0;
 
   // With a VPN on, the busiest server reached outside the tunnel is the VPN server itself.
   if (r.vpn) {
     const score = new Map();
-    for (const c of rows) if (c.iface === r.iface && c.kind === 'internet')
-      {
+    for (const c of rows) if (c.iface === r.iface && c.kind === 'internet') {
       const k = `${c.pid} ${c.port}`;
       score.set(k, (score.get(k) || 0) + c.bIn + c.bOut);
     }
     const best = [...score].sort((a, b) => b[1] - a[1])[0];
-    if (best) tunnel = best[0];
+    if (best && best[1]) tunnel = best[0];
   } else tunnel = null;
 
   const next = new Map(), list = [];
@@ -156,10 +101,9 @@ async function sample() {
     next.set(c.id, c);
     const old = prev.get(c.id);
     const d = k => !prevTime ? 0 : old ? diff(c[k], old[k]) : c[k];
-    const app = apps.get(c.pid) || c.proc;
-    if (c.iface === r.iface && `${c.pid} ${c.port}` === tunnel) { carrier = { app, ip: c.ip }; continue; }
+    if (c.iface === r.iface && `${c.pid} ${c.port}` === tunnel) { carrier = { app: c.app, ip: c.ip }; continue; }
     list.push({
-      id: c.id, app, ip: c.ip, port: c.port, proto: c.proto, kind: c.kind, rtt: c.rtt,
+      id: c.id, app: c.app, ip: c.ip, port: c.port, proto: c.proto, kind: c.kind, rtt: c.rtt, counted: c.counted,
       name: c.kind === 'internet' || c.kind === 'home' ? nameOf(c.ip) : null,
       owner: c.kind === 'internet' ? ownerOf(c.ip) || null : null,
       tunneled: r.vpn && c.iface !== r.iface,
@@ -170,10 +114,10 @@ async function sample() {
   }
   const w = k => wire && prevWire && prevWire.iface === r.iface ? diff(wire[k], prevWire[k]) : 0;
   const data = {
-    secs, vpn: r.vpn, carrier, conns: list,
+    secs, vpn: r.vpn, carrier, note: note || null, conns: list,
     wire: { pIn: w('pIn'), pOut: w('pOut'), bIn: w('bIn'), bOut: w('bOut') },
   };
-  prev = next; prevWire = wire && { ...wire, iface: r.iface }; prevTime = now;
+  prev = next; prevWire = wire && { ...wire, iface: r.iface }; prevTime = at;
   return data;
 }
 
@@ -184,12 +128,13 @@ async function loop() {
   looping = true;
   prevTime = 0; prev = new Map(); prevWire = null;
   while (clients.size) {
-    try {
-      const msg = `data: ${JSON.stringify(await sample())}\n\n`;
-      for (const res of clients) res.write(msg);
-    } catch (e) { console.error(e.message); }
+    let data;
+    try { data = await sample(); }
+    catch (e) { console.error(e.message); data = { error: e.message }; }
+    for (const res of clients) res.write(`data: ${JSON.stringify(data)}\n\n`);
     await new Promise(r => setTimeout(r, INTERVAL));
   }
+  collector.stop();
   looping = false;
 }
 
