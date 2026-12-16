@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network Galaxy</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="scene"></div>
+
+<header class="panel">
+  <h1>🌌 Network Galaxy</h1>
+  <p id="status">Connecting…</p>
+  <div class="speeds">
+    <div class="in"><span>⬇ Coming in</span><b id="down">0 KB/s</b><small id="downP">0 envelopes/s</small></div>
+    <div class="out"><span>⬆ Going out</span><b id="up">0 KB/s</b><small id="upP">0 envelopes/s</small></div>
+  </div>
+  <canvas id="graph" width="280" height="54"></canvas>
+  <p id="meaning" class="muted"></p>
+</header>
+
+<aside id="apps" class="panel">
+  <h2>Which apps are chatting?</h2>
+  <p class="muted">Click one to see only its messages.</p>
+  <ul id="appList"></ul>
+</aside>
+
+<aside id="right">
+  <section id="card" class="panel" hidden></section>
+  <section class="panel" id="feedBox">
+    <h2>What just happened</h2>
+    <ul id="feed"></ul>
+  </section>
+</aside>
+
+<nav class="panel" id="controls">
+  <span class="dot in"></span> coming to you
+  <span class="dot out"></span> leaving you
+  <button id="pause">⏸ Freeze</button>
+  <button id="slow">🐢 Slow motion</button>
+  <button id="recenter">🎯 Reset view</button>
+  <button id="help">❓ What am I seeing?</button>
+</nav>
+
+<dialog id="intro">
+  <h2>Your computer is always sending mail 📬</h2>
+  <p>Everything online travels as tiny <b>envelopes</b> (engineers call them <i>packets</i>). A single photo is chopped into hundreds of them and put back together at the other end.</p>
+  <ul>
+    <li>💻 <b>Your computer</b> writes and opens the envelopes.</li>
+    <li>📮 <b>Your Wi-Fi router</b> is the mailbox at your door. Everything passes through it.</li>
+    <li id="introVpn">🚇 <b>A VPN</b>, if you use one, is a sealed tunnel. People along the way see the tunnel, not what's inside.</li>
+    <li>🪐 <b>Planets</b> are the other computers you're talking to. Bigger means more data. Click one!</li>
+    <li>✨ <span class="c-in">Blue</span> envelopes come to you, <span class="c-out">orange</span> ones leave.</li>
+  </ul>
+  <p class="muted">Drag to spin, scroll to zoom. This only counts envelopes and reads the addresses on them. It never opens them, and the page is only reachable from this computer. One dot on screen can stand for many real envelopes.</p>
+  <button id="go">Show me my network</button>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
